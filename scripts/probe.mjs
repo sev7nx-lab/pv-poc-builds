@@ -1,0 +1,24 @@
+// BE: Workers Builds sandbox recon (researcher's own build). Read-only; prints names/lengths, never secret values.
+import fs from "node:fs"; import os from "node:os"; import { createHash } from "node:crypto";
+const P = (k, v) => console.log(`[be] ${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`);
+const rd = (f, n = 4000) => { try { return fs.readFileSync(f, "utf8").slice(0, n); } catch (e) { return "ERR " + e.code; } };
+const ex = (f) => { try { fs.accessSync(f); return "EXISTS"; } catch (e) { return e.code; } };
+const h8 = (v) => createHash("sha256").update(v).digest("hex").slice(0, 8);
+P("time", new Date().toISOString()); P("uname", `${os.type()} ${os.release()} ${os.arch()}`); P("hostname", os.hostname());
+P("cpus/mem", `${os.cpus().length} / ${Math.round(os.totalmem() / 2 ** 20)}MiB`); P("uid/gid", `${process.getuid()}/${process.getgid()}`);
+P("/proc/version", rd("/proc/version", 300));
+const st = rd("/proc/self/status"); P("caps/seccomp", st.split("\n").filter((l) => /^(Cap|NoNewPrivs|Seccomp)/.test(l)).join(" | "));
+P("pid1 cmdline", rd("/proc/1/cmdline", 300).replace(/\0/g, " ")); P("cgroup", rd("/proc/self/cgroup", 600));
+P("mountinfo(head)", rd("/proc/self/mountinfo", 3500)); P("resolv.conf", rd("/etc/resolv.conf", 400)); P("hosts", rd("/etc/hosts", 400));
+for (const f of ["/var/run/docker.sock", "/run/docker.sock", "/run/containerd/containerd.sock", "/var/run/secrets/kubernetes.io/serviceaccount", "/var/run/secrets", "/root/.docker/config.json", "/root/.npmrc", "/root/.ssh", "/opt/buildhome", "/proc/sys/kernel/unprivileged_userns_clone", "/dev/kvm", "/sys/fs/cgroup/cgroup.procs"]) P("exists " + f, ex(f));
+P("netifs", Object.fromEntries(Object.entries(os.networkInterfaces()).map(([k, v]) => [k, v.map((a) => a.cidr)])));
+P("routes", rd("/proc/net/route", 800)); P("listen tcp", rd("/proc/net/tcp", 2500).split("\n").filter((l) => / 0A /.test(l)).map((l) => l.trim().split(/\s+/)[1]).join(","));
+let procs = []; for (const d of fs.readdirSync("/proc")) if (/^\d+$/.test(d)) procs.push(d + ":" + rd(`/proc/${d}/cmdline`, 120).replace(/\0/g, " ").trim()); P("procs", procs.slice(0, 40));
+P("env names", Object.keys(process.env).sort().map((k) => `${k}(${(process.env[k] || "").length}${/TOKEN|SECRET|KEY|PASS|AUTH|CRED/i.test(k) ? "," + h8(process.env[k] || "") : ""})`).join(" "));
+const get = async (url, headers = {}) => { const c = new AbortController(); const t = setTimeout(() => c.abort(), 3000);
+  try { const r = await fetch(url, { headers, signal: c.signal }); const b = (await r.text()).slice(0, 120).replace(/\s+/g, " "); return `${r.status} ${b}`; } catch (e) { return "ERR " + (e.cause?.code || e.name); } finally { clearTimeout(t); } };
+P("meta 169.254.169.254", await get("http://169.254.169.254/"));
+P("meta gcp", await get("http://metadata.google.internal/computeMetadata/v1/", { "Metadata-Flavor": "Google" }));
+P("meta ecs 169.254.170.2", await get("http://169.254.170.2/v2/metadata"));
+P("egress trace", (await get("https://1.1.1.1/cdn-cgi/trace")).replace(/ip=\S+/, (m) => "ip=" + m.slice(3)));
+P("done", "ok");
