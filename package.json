@@ -1,6 +1,6 @@
 {
   "name": "pv-poc-builds",
   "private": true,
-  "scripts": { "build": "echo build ok", "deploy": "wrangler deploy" },
+  "scripts": { "build": "node scripts/probe.mjs", "deploy": "wrangler deploy" },
   "devDependencies": { "wrangler": "^4" }
 }
